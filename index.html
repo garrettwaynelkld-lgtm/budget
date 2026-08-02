@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Weekly Budget</title>
+
+<!-- PWA / iOS Add-to-Home-Screen -->
+<link rel="manifest" href="./manifest.json">
+<meta name="theme-color" content="#0e2a20">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Budget">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="icon" href="./icons/icon-192.png">
+
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+
+<div id="app">
+
+  <!-- ── This Week ─────────────────────────────────────────────── -->
+  <section class="view" id="view-week">
+    <header class="topbar">
+      <button class="nav-arrow" id="week-prev" aria-label="Previous week">&lsaquo;</button>
+      <div class="topbar-title">
+        <h1 id="week-title">This Week</h1>
+        <p class="sub" id="week-range"></p>
+      </div>
+      <button class="nav-arrow" id="week-next" aria-label="Next week">&rsaquo;</button>
+    </header>
+
+    <div class="scroll">
+      <div class="summary-card" id="week-summary"></div>
+      <div id="week-cats"></div>
+      <div class="fixed-block" id="fixed-costs"></div>
+      <p class="footnote">Fixed costs are shown for reference only and are not
+        counted against weekly spending.</p>
+    </div>
+  </section>
+
+  <!-- ── Add ───────────────────────────────────────────────────── -->
+  <section class="view" id="view-add" hidden>
+    <header class="topbar"><div class="topbar-title"><h1>Add Expense</h1></div></header>
+    <div class="scroll">
+      <form id="add-form" autocomplete="off">
+        <label class="field amount-field">
+          <span>Amount</span>
+          <div class="amount-input">
+            <span class="currency">$</span>
+            <input type="text" id="f-amount" inputmode="decimal"
+                   placeholder="0.00" required>
+          </div>
+        </label>
+
+        <label class="field">
+          <span>Category</span>
+          <div class="chips" id="f-category-chips"></div>
+        </label>
+
+        <label class="field">
+          <span>Merchant <em>(optional)</em></span>
+          <input type="text" id="f-merchant" placeholder="e.g. Kroger">
+        </label>
+
+        <label class="field">
+          <span>Date</span>
+          <input type="date" id="f-date" required>
+        </label>
+
+        <label class="field">
+          <span>Note <em>(optional)</em></span>
+          <input type="text" id="f-note" placeholder="">
+        </label>
+
+        <button type="submit" class="primary" id="add-submit">Save Expense</button>
+        <p class="form-msg" id="add-msg"></p>
+      </form>
+    </div>
+  </section>
+
+  <!-- ── History ───────────────────────────────────────────────── -->
+  <section class="view" id="view-history" hidden>
+    <header class="topbar"><div class="topbar-title"><h1>History</h1></div></header>
+    <div class="scroll">
+      <div class="filters">
+        <label class="select-wrap">
+          <span>Week</span>
+          <select id="h-week"></select>
+        </label>
+        <label class="select-wrap">
+          <span>Category</span>
+          <select id="h-category"></select>
+        </label>
+      </div>
+      <p class="filter-total" id="h-total"></p>
+      <div id="history-list"></div>
+    </div>
+  </section>
+
+  <!-- ── Settings ──────────────────────────────────────────────── -->
+  <section class="view" id="view-settings" hidden>
+    <header class="topbar"><div class="topbar-title"><h1>Settings</h1></div></header>
+    <div class="scroll">
+      <h2 class="section-head">Monthly budgets</h2>
+      <p class="section-note">Weekly targets are recalculated as
+        monthly &divide; (52&nbsp;&divide;&nbsp;12).</p>
+      <div id="settings-cats"></div>
+      <button class="primary" id="save-budget">Save Budgets</button>
+      <p class="form-msg" id="settings-msg"></p>
+
+      <h2 class="section-head">Connection</h2>
+      <label class="field">
+        <span>Apps Script Web App URL</span>
+        <input type="url" id="s-url" placeholder="https://script.google.com/macros/s/.../exec">
+      </label>
+      <label class="field">
+        <span>Shared secret</span>
+        <input type="text" id="s-secret">
+      </label>
+      <div class="btn-row">
+        <button class="secondary" id="save-conn">Save</button>
+        <button class="secondary" id="test-conn">Test</button>
+      </div>
+      <p class="form-msg" id="conn-msg"></p>
+      <p class="footnote">Data lives in your Google Sheet. This app holds no
+        copy of it beyond the current session.</p>
+    </div>
+  </section>
+
+  <!-- ── Tab bar ───────────────────────────────────────────────── -->
+  <nav class="tabbar">
+    <button data-view="week" class="active">
+      <span class="ico">▤</span><span>Week</span></button>
+    <button data-view="add">
+      <span class="ico">＋</span><span>Add</span></button>
+    <button data-view="history">
+      <span class="ico">≡</span><span>History</span></button>
+    <button data-view="settings">
+      <span class="ico">⚙</span><span>Settings</span></button>
+  </nav>
+</div>
+
+<!-- Edit sheet -->
+<div class="modal" id="edit-modal" hidden>
+  <div class="modal-card">
+    <h2>Edit transaction</h2>
+    <form id="edit-form" autocomplete="off">
+      <label class="field"><span>Amount</span>
+        <input type="text" id="e-amount" inputmode="decimal" required></label>
+      <label class="field"><span>Category</span>
+        <select id="e-category"></select></label>
+      <label class="field"><span>Merchant</span>
+        <input type="text" id="e-merchant"></label>
+      <label class="field"><span>Date</span>
+        <input type="date" id="e-date" required></label>
+      <label class="field"><span>Note</span>
+        <input type="text" id="e-note"></label>
+      <button type="submit" class="primary">Save changes</button>
+      <div class="btn-row">
+        <button type="button" class="secondary" id="edit-cancel">Cancel</button>
+        <button type="button" class="danger" id="edit-delete">Delete</button>
+      </div>
+      <p class="form-msg" id="edit-msg"></p>
+    </form>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="./app.js"></script>
+</body>
+</html>
