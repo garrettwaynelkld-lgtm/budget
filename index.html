@@ -21,23 +21,27 @@
 
 <div id="app">
 
-  <!-- ── This Week ─────────────────────────────────────────────── -->
+  <!-- ── This Week / This Month ─────────────────────────────────── -->
   <section class="view" id="view-week">
     <header class="topbar">
-      <button class="nav-arrow" id="week-prev" aria-label="Previous week">&lsaquo;</button>
+      <button class="nav-arrow" id="period-prev" aria-label="Previous period">&lsaquo;</button>
       <div class="topbar-title">
-        <h1 id="week-title">This Week</h1>
-        <p class="sub" id="week-range"></p>
+        <h1 id="period-title">This Week</h1>
+        <p class="sub" id="period-range"></p>
       </div>
-      <button class="nav-arrow" id="week-next" aria-label="Next week">&rsaquo;</button>
+      <button class="nav-arrow" id="period-next" aria-label="Next period">&rsaquo;</button>
     </header>
 
+    <div class="seg" role="group" aria-label="Budget period">
+      <button type="button" id="seg-week" class="on">Week</button>
+      <button type="button" id="seg-month">Month</button>
+    </div>
+
     <div class="scroll">
-      <div class="summary-card" id="week-summary"></div>
-      <div id="week-cats"></div>
+      <div class="summary-card" id="period-summary"></div>
+      <div id="period-cats"></div>
       <div class="fixed-block" id="fixed-costs"></div>
-      <p class="footnote">Fixed costs are shown for reference only and are not
-        counted against weekly spending.</p>
+      <p class="footnote" id="fixed-note"></p>
     </div>
   </section>
 
@@ -55,10 +59,13 @@
           </div>
         </label>
 
-        <label class="field">
+        <!-- Deliberately a <div>, not a <label>: a label forwards clicks to its
+             first labelable descendant, which on iOS Safari made every chip tap
+             select the first category. -->
+        <div class="field">
           <span>Category</span>
           <div class="chips" id="f-category-chips"></div>
-        </label>
+        </div>
 
         <label class="field">
           <span>Merchant <em>(optional)</em></span>

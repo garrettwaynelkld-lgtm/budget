@@ -28,7 +28,9 @@ var state = {
   semesterWeeks: 22,
   weeksPerMonth: 52 / 12,
   today: todayLocalYMD(),
+  mode: localStorage.getItem('wb.mode') === 'month' ? 'month' : 'week',
   weekIndex: 0,       // 0-based; week 1 == index 0
+  monthIndex: 0,      // 0-based into monthList()
   addCategory: null,
   editingId: null
 };
@@ -68,6 +70,60 @@ function fmtRange(idx) {
   var opt = { month: 'short', day: 'numeric', timeZone: 'UTC' };
   return r.start.toLocaleDateString('en-US', opt) + ' – ' +
          r.end.toLocaleDateString('en-US', opt);
+}
+
+// ── Calendar months spanned by the semester ────────────────────────────────
+/** [{y, m}] from the semester's first month through its last week's month. */
+function monthList() {
+  var start = parseYMD(state.semesterStart);
+  var lastEnd = addDays(start, state.semesterWeeks * 7 - 1);
+  var endY = lastEnd.getUTCFullYear(), endM = lastEnd.getUTCMonth();
+  var out = [];
+  var y = start.getUTCFullYear(), m = start.getUTCMonth();
+  while (y < endY || (y === endY && m <= endM)) {
+    out.push({ y: y, m: m });
+    if (++m > 11) { m = 0; y++; }
+  }
+  return out;
+}
+/** Index into monthList() for a YYYY-MM-DD, or -1 if outside the semester. */
+function monthIndexOf(ymd) {
+  var d = parseYMD(ymd);
+  if (!d) return -1;
+  var list = monthList();
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].y === d.getUTCFullYear() && list[i].m === d.getUTCMonth()) return i;
+  }
+  return -1;
+}
+function monthLabel(idx) {
+  var mo = monthList()[idx];
+  return new Date(Date.UTC(mo.y, mo.m, 1))
+    .toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+}
+function fmtMonthRange(idx) {
+  var mo = monthList()[idx];
+  var first = new Date(Date.UTC(mo.y, mo.m, 1));
+  var last = new Date(Date.UTC(mo.y, mo.m + 1, 0));
+  var opt = { month: 'short', day: 'numeric', timeZone: 'UTC' };
+  return first.toLocaleDateString('en-US', opt) + ' – ' +
+         last.toLocaleDateString('en-US', opt);
+}
+
+// ── Period abstraction (week or month) ─────────────────────────────────────
+function isMonth()      { return state.mode === 'month'; }
+function periodCount()  { return isMonth() ? monthList().length : state.semesterWeeks; }
+function periodIndex()  { return isMonth() ? state.monthIndex : state.weekIndex; }
+function setPeriodIndex(i) {
+  if (isMonth()) state.monthIndex = i; else state.weekIndex = i;
+}
+/** Which period a given date falls in, under the current mode. */
+function periodIndexOf(ymd) {
+  return isMonth() ? monthIndexOf(ymd) : weekIndexOf(ymd);
+}
+/** The budget for one category in the current mode. */
+function budgetFor(cat) {
+  return isMonth() ? cat.monthly : cat.weekly;
 }
 function money(n) {
   return (n < 0 ? '-$' : '$') + Math.abs(n).toFixed(2);
@@ -127,33 +183,41 @@ function tracked() {
 function fixed() {
   return state.categories.filter(function (c) { return c.type === 'fixed'; });
 }
-function spentByCategory(weekIdx) {
+/** Totals per category for one period index in the current mode. */
+function spentByCategory(idx) {
   var out = {};
   state.log.forEach(function (tx) {
-    if (weekIndexOf(tx.date) !== weekIdx) return;
+    if (periodIndexOf(tx.date) !== idx) return;
     out[tx.category] = (out[tx.category] || 0) + tx.amount;
   });
   return out;
 }
 
-// ── Render: This Week ───────────────────────────────────────────────────────
-function renderWeek() {
-  var idx = state.weekIndex;
-  $('week-title').textContent =
-    (idx === weekIndexOf(state.today) ? 'This Week · ' : '') + 'Week ' + (idx + 1);
-  $('week-range').textContent = fmtRange(idx);
-  $('week-prev').disabled = idx <= 0;
-  $('week-next').disabled = idx >= state.semesterWeeks - 1;
+// ── Render: This Week / This Month ──────────────────────────────────────────
+function renderPeriod() {
+  var idx = periodIndex();
+  var month = isMonth();
+  var isCurrent = idx === periodIndexOf(state.today);
+
+  $('period-title').textContent = month
+    ? (isCurrent ? 'This Month · ' : '') + monthLabel(idx)
+    : (isCurrent ? 'This Week · ' : '') + 'Week ' + (idx + 1);
+  $('period-range').textContent = month ? fmtMonthRange(idx) : fmtRange(idx);
+  $('period-prev').disabled = idx <= 0;
+  $('period-next').disabled = idx >= periodCount() - 1;
+
+  $('seg-week').classList.toggle('on', !month);
+  $('seg-month').classList.toggle('on', month);
 
   var spent = spentByCategory(idx);
   var cats = tracked();
   var totalBudget = 0, totalSpent = 0;
   cats.forEach(function (c) {
-    totalBudget += c.weekly;
+    totalBudget += budgetFor(c);
     totalSpent += spent[c.name] || 0;
   });
 
-  var sum = $('week-summary');
+  var sum = $('period-summary');
   sum.innerHTML = '';
   sum.className = 'summary-card' + (totalSpent > totalBudget ? ' over' : '');
   var r1 = el('div', 'summary-row');
@@ -162,27 +226,29 @@ function renderWeek() {
   var r2 = el('div', 'summary-row');
   var left = totalBudget - totalSpent;
   r2.appendChild(el('span', 'summary-label',
-    left >= 0 ? 'Remaining this week' : 'Over budget by'));
+    left >= 0 ? (month ? 'Remaining this month' : 'Remaining this week')
+              : 'Over budget by'));
   r2.appendChild(el('span', 'summary-label', money(Math.abs(left))));
   sum.appendChild(r1);
   sum.appendChild(r2);
 
-  var wrap = $('week-cats');
+  var wrap = $('period-cats');
   wrap.innerHTML = '';
   if (!cats.length) {
     wrap.appendChild(el('p', 'empty', 'No categories configured.'));
   }
   cats.forEach(function (c) {
+    var budget = budgetFor(c);
     var s = spent[c.name] || 0;
-    var pct = c.weekly > 0 ? (s / c.weekly) * 100 : (s > 0 ? 100 : 0);
-    var over = s > c.weekly;
+    var pct = budget > 0 ? (s / budget) * 100 : (s > 0 ? 100 : 0);
+    var over = s > budget;
     var near = !over && pct >= 80;
 
     var card = el('div', 'cat' + (over ? ' over' : near ? ' near' : ''));
     var head = el('div', 'cat-head');
     head.appendChild(el('span', 'cat-name', c.name));
     var nums = el('span', 'cat-nums');
-    nums.innerHTML = '<b>' + money(s) + '</b> / ' + money(c.weekly);
+    nums.innerHTML = '<b>' + money(s) + '</b> / ' + money(budget);
     head.appendChild(nums);
     card.appendChild(head);
 
@@ -193,23 +259,34 @@ function renderWeek() {
     card.appendChild(bar);
 
     card.appendChild(el('span', 'cat-remaining',
-      over ? money(s - c.weekly) + ' over budget'
-           : money(c.weekly - s) + ' remaining'));
+      over ? money(s - budget) + ' over budget'
+           : money(budget - s) + ' remaining'));
     wrap.appendChild(card);
   });
 
   var fx = $('fixed-costs');
   fx.innerHTML = '';
   var fixedCats = fixed();
+  var fixedTotal = 0;
   if (fixedCats.length) {
     fx.appendChild(el('h3', null, 'Fixed monthly costs'));
     fixedCats.forEach(function (c) {
+      fixedTotal += c.monthly;
       var row = el('div', 'fixed-row');
       row.appendChild(el('span', null, c.name));
       row.appendChild(el('span', null, money(c.monthly) + ' / mo'));
       fx.appendChild(row);
     });
+    var tot = el('div', 'fixed-row fixed-total');
+    tot.appendChild(el('span', null, 'Total'));
+    tot.appendChild(el('span', null, money(fixedTotal) + ' / mo'));
+    fx.appendChild(tot);
   }
+  $('fixed-note').textContent = month
+    ? 'Fixed costs are shown for reference only and are not counted in the ' +
+      'monthly total above.'
+    : 'Fixed costs are shown for reference only and are not counted against ' +
+      'weekly spending.';
 }
 
 // ── Render: Add ─────────────────────────────────────────────────────────────
@@ -217,14 +294,35 @@ function renderAddChips() {
   var wrap = $('f-category-chips');
   wrap.innerHTML = '';
   tracked().forEach(function (c) {
-    var b = el('button', 'chip' + (state.addCategory === c.name ? ' on' : ''), c.name);
+    var b = el('button', 'chip', c.name);
     b.type = 'button';
-    b.addEventListener('click', function () {
-      state.addCategory = c.name;
-      renderAddChips();
+    b.dataset.cat = c.name;
+    b.setAttribute('aria-pressed', String(state.addCategory === c.name));
+    if (state.addCategory === c.name) b.classList.add('on');
+    b.addEventListener('click', function (ev) {
+      // Stop any ancestor activation behaviour from re-dispatching this click
+      // onto a different chip.
+      ev.preventDefault();
+      ev.stopPropagation();
+      selectAddCategory(c.name);
     });
     wrap.appendChild(b);
   });
+}
+
+/**
+ * Move the selection by toggling classes rather than rebuilding the list.
+ * Rebuilding mid-click detached the tapped node, which is fragile on touch.
+ */
+function selectAddCategory(name) {
+  state.addCategory = name;
+  Array.prototype.forEach.call(
+    $('f-category-chips').querySelectorAll('.chip'),
+    function (b) {
+      var on = b.dataset.cat === name;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
 }
 
 // ── Render: History ─────────────────────────────────────────────────────────
@@ -356,7 +454,7 @@ function show(view) {
   VIEWS.forEach(function (v) { $('view-' + v).hidden = (v !== view); });
   Array.prototype.forEach.call(document.querySelectorAll('.tabbar button'),
     function (b) { b.classList.toggle('active', b.dataset.view === view); });
-  if (view === 'week') renderWeek();
+  if (view === 'week') renderPeriod();
   if (view === 'add') renderAddChips();
   if (view === 'history') { renderHistoryFilters(); renderHistory(); }
   if (view === 'settings') renderSettings();
@@ -381,11 +479,20 @@ function refresh() {
   });
 }
 
-function initWeekIndex() {
-  var i = weekIndexOf(state.today);
-  if (i === null || i < 0) i = 0;                                   // before Aug 3
-  if (i > state.semesterWeeks - 1) i = state.semesterWeeks - 1;     // after December
-  state.weekIndex = i;
+/** Point both the week and month cursors at today, clamped to the semester. */
+function initPeriodIndexes() {
+  var w = weekIndexOf(state.today);
+  if (w === null || w < 0) w = 0;                                   // before Aug 3
+  if (w > state.semesterWeeks - 1) w = state.semesterWeeks - 1;     // after December
+  state.weekIndex = w;
+
+  var m = monthIndexOf(state.today);
+  if (m < 0) {
+    // Outside the semester: before it, show the first month; after, the last.
+    m = parseYMD(state.today) < parseYMD(state.semesterStart)
+      ? 0 : monthList().length - 1;
+  }
+  state.monthIndex = m;
 }
 
 // ── Wire up ─────────────────────────────────────────────────────────────────
@@ -393,12 +500,26 @@ function bind() {
   Array.prototype.forEach.call(document.querySelectorAll('.tabbar button'),
     function (b) { b.addEventListener('click', function () { show(b.dataset.view); }); });
 
-  $('week-prev').addEventListener('click', function () {
-    if (state.weekIndex > 0) { state.weekIndex--; renderWeek(); }
+  $('period-prev').addEventListener('click', function () {
+    if (periodIndex() > 0) { setPeriodIndex(periodIndex() - 1); renderPeriod(); }
   });
-  $('week-next').addEventListener('click', function () {
-    if (state.weekIndex < state.semesterWeeks - 1) { state.weekIndex++; renderWeek(); }
+  $('period-next').addEventListener('click', function () {
+    if (periodIndex() < periodCount() - 1) {
+      setPeriodIndex(periodIndex() + 1);
+      renderPeriod();
+    }
   });
+
+  // Week / Month toggle. Each mode keeps its own position, so switching back
+  // returns you to the week you were looking at.
+  function setMode(mode) {
+    if (state.mode === mode) return;
+    state.mode = mode;
+    localStorage.setItem('wb.mode', mode);
+    renderPeriod();
+  }
+  $('seg-week').addEventListener('click', function () { setMode('week'); });
+  $('seg-month').addEventListener('click', function () { setMode('month'); });
 
   // Add
   $('f-date').value = state.today;
@@ -411,10 +532,11 @@ function bind() {
     if (!state.addCategory) return msg($('add-msg'), 'Pick a category.', 'err');
 
     var btn = $('add-submit');
+    var savedDate = $('f-date').value;   // captured before the form is reset
     btn.disabled = true;
     msg($('add-msg'), 'Saving…');
     apiPost('add', {
-      date: $('f-date').value,
+      date: savedDate,
       merchant: $('f-merchant').value.trim(),
       category: state.addCategory,
       amount: amount,
@@ -429,8 +551,9 @@ function bind() {
         $('f-date').value = state.today;
         msg($('add-msg'), '');
         toast('Saved ' + money(amount));
-        var wi = weekIndexOf($('f-date').value);
-        if (wi !== null && wi >= 0 && wi < state.semesterWeeks) state.weekIndex = wi;
+        // Jump to whichever period the saved date lands in, in the current mode.
+        var pi = periodIndexOf(savedDate);
+        if (pi !== null && pi >= 0 && pi < periodCount()) setPeriodIndex(pi);
         show('week');
       })
       .catch(function (e) { msg($('add-msg'), e.message, 'err'); })
@@ -462,7 +585,7 @@ function bind() {
     })
       .then(refresh)
       .then(function () {
-        closeEdit(); renderWeek(); renderHistory(); toast('Updated');
+        closeEdit(); renderPeriod(); renderHistory(); toast('Updated');
       })
       .catch(function (e) { msg($('edit-msg'), e.message, 'err'); });
   });
@@ -472,7 +595,7 @@ function bind() {
     apiPost('delete', { id: state.editingId })
       .then(refresh)
       .then(function () {
-        closeEdit(); renderWeek(); renderHistory(); toast('Deleted');
+        closeEdit(); renderPeriod(); renderHistory(); toast('Deleted');
       })
       .catch(function (e) { msg($('edit-msg'), e.message, 'err'); });
   });
@@ -492,7 +615,7 @@ function bind() {
     apiPost('saveBudget', { categories: cats })
       .then(refresh)
       .then(function () {
-        renderSettings(); renderWeek();
+        renderSettings(); renderPeriod();
         msg($('settings-msg'), 'Saved.', 'ok');
         toast('Budgets updated');
       })
@@ -532,7 +655,7 @@ function boot() {
   }
   refresh()
     .then(function () {
-      initWeekIndex();
+      initPeriodIndexes();
       show('week');
       renderAddChips();
       $('f-date').value = state.today;

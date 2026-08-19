@@ -59,7 +59,21 @@ html, body {
 }
 .nav-arrow:disabled { opacity: .35; }
 
-/* ── Week summary ──────────────────────────────────────────────── */
+/* ── Week / Month toggle ───────────────────────────────────────── */
+.seg {
+  display: flex; gap: 4px; flex: none;
+  padding: 10px 16px 0;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.seg button {
+  flex: 1; padding: 9px; font: inherit; font-size: 14px; font-weight: 550;
+  color: var(--muted); background: none; border: none; cursor: pointer;
+  border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.seg button.on { color: var(--accent); border-bottom-color: var(--accent); }
+
+/* ── Period summary ────────────────────────────────────────────── */
 .summary-card {
   background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px;
@@ -103,6 +117,10 @@ html, body {
   text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
 .fixed-row { display: flex; justify-content: space-between; font-size: 14.5px; padding: 3px 0; }
 .fixed-row span:last-child { color: var(--muted); }
+.fixed-row.fixed-total {
+  border-top: 1px solid var(--line); margin-top: 6px; padding-top: 7px; font-weight: 600;
+}
+.fixed-row.fixed-total span:last-child { color: var(--text); }
 
 .footnote { color: var(--muted); font-size: 12.5px; margin: 12px 2px 0; }
 

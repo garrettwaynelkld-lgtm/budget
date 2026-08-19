@@ -1,7 +1,7 @@
 /* Offline app shell. Data requests to Apps Script are never cached — the
    sheet is always the source of truth. */
 
-var CACHE = 'weekly-budget-v1';
+var CACHE = 'weekly-budget-v2';
 var SHELL = [
   './',
   './index.html',
